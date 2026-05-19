@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.wav
+*.mp3
+memory/pebble.db
+memory/exports/
+memory/sessions/*.json
+memory/conversation_log.md

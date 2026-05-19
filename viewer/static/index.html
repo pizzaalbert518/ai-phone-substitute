@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pebble Memory Viewer</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #1a2332;
+      --border: #2d3a4f;
+      --text: #e7ecf3;
+      --muted: #8b9cb3;
+      --accent: #5b9fd4;
+      --task: #e8b86d;
+      --idea: #9b7ede;
+      --fact: #6bc9a8;
+      --event: #e87d9a;
+      --deleted: #6b7280;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+    header {
+      padding: 1.25rem 1.5rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 1rem;
+      background: var(--surface);
+    }
+    h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+    .path { font-size: 0.8rem; color: var(--muted); word-break: break-all; }
+    button {
+      background: var(--accent);
+      color: #0f1419;
+      border: none;
+      padding: 0.55rem 1.1rem;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    button:hover { filter: brightness(1.08); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    main { padding: 1.5rem; max-width: 1100px; margin: 0 auto; }
+    .status { color: var(--muted); font-size: 0.9rem; margin-bottom: 1rem; }
+    .error { color: #f87171; }
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 2rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+    }
+    .card .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .card .value { font-size: 1.5rem; font-weight: 700; margin-top: 0.2rem; }
+    .card.task .value { color: var(--task); }
+    .card.idea .value { color: var(--idea); }
+    .card.fact .value { color: var(--fact); }
+    .card.event .value { color: var(--event); }
+    section { margin-bottom: 2rem; }
+    section h2 {
+      font-size: 1rem;
+      margin: 0 0 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .badge {
+      font-size: 0.75rem;
+      background: var(--border);
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      color: var(--muted);
+    }
+    .note {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem;
+      margin-bottom: 0.65rem;
+    }
+    .note.task { border-left-color: var(--task); }
+    .note.idea { border-left-color: var(--idea); }
+    .note.fact { border-left-color: var(--fact); }
+    .note.event { border-left-color: var(--event); }
+    .note.deleted { border-left-color: var(--deleted); opacity: 0.75; }
+    .note h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+    .meta-line { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.5rem; }
+    .body { white-space: pre-wrap; font-size: 0.95rem; }
+    .tags { margin-top: 0.5rem; }
+    .tag {
+      display: inline-block;
+      font-size: 0.72rem;
+      background: var(--border);
+      padding: 0.1rem 0.45rem;
+      border-radius: 4px;
+      margin-right: 0.25rem;
+    }
+    pre.json {
+      background: #0a0e14;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.8rem;
+      overflow-x: auto;
+      margin: 0.35rem 0 0;
+    }
+    .chat-session {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 0.75rem;
+      overflow: hidden;
+    }
+    .chat-session summary {
+      padding: 0.75rem 1rem;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .turn {
+      padding: 0.65rem 1rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    .turn .who { font-weight: 600; font-size: 0.75rem; color: var(--accent); margin-bottom: 0.2rem; }
+    .turn .who.bot { color: var(--fact); }
+    .empty { color: var(--muted); font-style: italic; padding: 0.5rem 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Pebble Memory Viewer</h1>
+      <p class="path" id="db-path">Database: (not loaded)</p>
+    </div>
+    <button type="button" id="load-btn">Load data from SQLite</button>
+  </header>
+  <main>
+    <p class="status" id="status">Click the button to fetch everything from pebble.db.</p>
+    <div id="content"></div>
+  </main>
+  <script>
+    const NOTE_TYPES = ["task", "idea", "fact", "event"];
+    const TYPE_LABELS = { task: "Tasks", idea: "Ideas", fact: "Facts & logs", event: "Events" };
+
+    const loadBtn = document.getElementById("load-btn");
+    const statusEl = document.getElementById("status");
+    const contentEl = document.getElementById("content");
+    const dbPathEl = document.getElementById("db-path");
+
+    loadBtn.addEventListener("click", loadData);
+
+    async function loadData() {
+      loadBtn.disabled = true;
+      statusEl.className = "status";
+      statusEl.textContent = "Loading…";
+      contentEl.innerHTML = "";
+
+      try {
+        const res = await fetch("/api/data");
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        render(data);
+        statusEl.textContent = "Last loaded: " + formatTime(data.fetched_at);
+        dbPathEl.textContent = "Database: " + data.database_path + (data.exists ? "" : " (file not found yet)");
+      } catch (err) {
+        statusEl.className = "status error";
+        statusEl.textContent = "Error: " + err.message;
+      } finally {
+        loadBtn.disabled = false;
+      }
+    }
+
+    function render(data) {
+      if (!data.exists) {
+        contentEl.innerHTML = "<p class='empty'>No database file yet. Run the voice assistant first to create pebble.db.</p>";
+        return;
+      }
+
+      const s = data.summary;
+      let html = '<div class="summary">';
+      html += card("Active notes", s.notes_active, "");
+      html += card("Deleted", s.notes_deleted, "");
+      html += card("Chat sessions", s.chat_sessions, "");
+      html += card("Chat turns", s.chat_turns, "");
+      html += card("Open tasks", s.open_task_count != null ? s.open_task_count : 0, "task");
+      for (const t of NOTE_TYPES) {
+        if (t === "task") continue;
+        html += card(TYPE_LABELS[t], s.notes_by_type[t] || 0, t);
+      }
+      html += "</div>";
+
+      const openTasks = data.notes_by_type.task || [];
+      html += '<section><h2>Tasks (open) <span class="badge">' + openTasks.length + "</span></h2>";
+      html += openTasks.length ? openTasks.map(function(n) { return noteCard(n, "task"); }).join("") : "<p class='empty'>No open tasks</p>";
+      html += "</section>";
+
+      const doneTasks = data.tasks_done || [];
+      html += '<section><h2>Tasks (completed) <span class="badge">' + doneTasks.length + "</span></h2>";
+      html += doneTasks.length ? doneTasks.map(function(n) { return noteCard(n, "done"); }).join("") : "<p class='empty'>None</p>";
+      html += "</section>";
+
+      for (const t of NOTE_TYPES) {
+        if (t === "task") continue;
+        const notes = data.notes_by_type[t] || [];
+        html += "<section><h2>" + TYPE_LABELS[t] + ' <span class="badge">' + notes.length + "</span></h2>";
+        html += notes.length ? notes.map(function(n) { return noteCard(n, t); }).join("") : "<p class='empty'>None</p>";
+        html += "</section>";
+      }
+
+      const deleted = data.notes_deleted || [];
+      html += '<section><h2>Deleted notes <span class="badge">' + deleted.length + "</span></h2>";
+      html += deleted.length ? deleted.map(function(n) { return noteCard(n, "deleted"); }).join("") : "<p class='empty'>None</p>";
+      html += "</section>";
+
+      const alarms = data.alarms || [];
+      html += '<section><h2>Scheduled alarms <span class="badge">' + alarms.length + "</span></h2>";
+      if (!alarms.length) {
+        html += "<p class='empty'>None</p>";
+      } else {
+        for (const al of alarms) {
+          html += '<article class="note event"><h3>' + escape(al.label) + "</h3>";
+          html += '<p class="meta-line">Rings at ' + formatTime(al.fire_at) + "</p></article>";
+        }
+      }
+      html += "</section>";
+
+      html += '<section><h2>Chat history <span class="badge">' + data.chat_sessions.length + " sessions</span></h2>";
+      if (!data.chat_sessions.length) {
+        html += "<p class='empty'>No chat turns yet</p>";
+      } else {
+        for (const sess of data.chat_sessions) {
+          html += "<details class='chat-session'><summary>";
+          html += escape(sess.session_id) + " · " + sess.turn_count + " turns · " + formatTime(sess.started_at);
+          html += "</summary>";
+          for (const turn of sess.turns) {
+            html += '<div class="turn"><div class="who">You · ' + formatTime(turn.timestamp) + "</div>";
+            html += "<div>" + escape(turn.user) + "</div>";
+            html += '<div class="who bot">Assistant</div><div>' + escape(turn.assistant) + "</div></div>";
+          }
+          html += "</details>";
+        }
+      }
+      html += "</section>";
+
+      if (Object.keys(data.meta || {}).length) {
+        html += "<section><h2>Database meta</h2><pre class='json'>" + escape(JSON.stringify(data.meta, null, 2)) + "</pre></section>";
+      }
+
+      contentEl.innerHTML = html;
+    }
+
+    function card(label, value, typeClass) {
+      const cls = typeClass ? "card " + typeClass : "card";
+      return '<div class="' + cls + '"><span class="label">' + escape(label) + '</span><div class="value">' + value + "</div></div>";
+    }
+
+    function noteCard(n, typeClass) {
+      const tags = (n.tags || []).map(function(t) {
+        return '<span class="tag">' + escape(t) + "</span>";
+      }).join("");
+      const meta = Object.keys(n.metadata || {}).length
+        ? "<pre class='json'>" + escape(JSON.stringify(n.metadata, null, 2)) + "</pre>"
+        : "";
+      let html = '<article class="note ' + typeClass + '">';
+      html += "<h3>" + escape(n.title) + "</h3>";
+      html += '<p class="meta-line"><strong>' + escape(n.note_type) + "</strong> · " + escape(n.status);
+      html += " · " + formatTime(n.created_at);
+      if (n.event_at) html += " · event " + formatTime(n.event_at);
+      html += " · id " + escape(n.id.slice(0, 8)) + "…</p>";
+      if (n.summary) html += '<p class="body"><em>' + escape(n.summary) + "</em></p>";
+      html += '<p class="body">' + escape(n.body) + "</p>";
+      if (tags) html += '<div class="tags">' + tags + "</div>";
+      html += meta + "</article>";
+      return html;
+    }
+
+    function formatTime(iso) {
+      if (!iso) return "—";
+      try {
+        return new Date(iso).toLocaleString();
+      } catch (e) {
+        return iso.slice(0, 19).replace("T", " ");
+      }
+    }
+
+    function escape(s) {
+      const d = document.createElement("div");
+      d.textContent = s == null ? "" : String(s);
+      return d.innerHTML;
+    }
+  </script>
+</body>
+</html>
